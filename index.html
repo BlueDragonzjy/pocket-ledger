@@ -170,6 +170,9 @@
   .toast.show { opacity: 1; }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
+  .chartcard { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 18px 16px 16px; }
+  .pie { display: block; width: 200px; max-width: 100%; height: auto; margin: 0 auto; }
+  .chartcard .legend { margin-top: 18px; }
   .syncbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
   .syncbar .hint { margin: 0; flex: 1; min-width: 0; }
   .linkbtn { min-height: 44px; padding: 0 6px; border: 0; background: transparent; color: var(--accent); font-weight: 700; white-space: nowrap; }
@@ -588,6 +591,38 @@
     li.append(dot, main, amt, del);
     return li;
   }
+  function pie(rows, total) {
+    var NS = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 200 200');
+    svg.setAttribute('class', 'pie');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', '支出分類圓餅圖，詳細數字見下方清單');
+    var cx = 100, cy = 100, r = 94, a0 = -Math.PI / 2;
+    rows.forEach(function (row) {
+      var frac = row[1] / total, node;
+      if (frac >= 0.9999) {
+        node = document.createElementNS(NS, 'circle');
+        node.setAttribute('cx', cx);
+        node.setAttribute('cy', cy);
+        node.setAttribute('r', r);
+      } else {
+        var a1 = a0 + frac * 2 * Math.PI;
+        var x0 = cx + r * Math.cos(a0), y0 = cy + r * Math.sin(a0);
+        var x1 = cx + r * Math.cos(a1), y1 = cy + r * Math.sin(a1);
+        node = document.createElementNS(NS, 'path');
+        node.setAttribute('d', 'M' + cx + ' ' + cy + ' L' + x0.toFixed(2) + ' ' + y0.toFixed(2) +
+          ' A' + r + ' ' + r + ' 0 ' + (frac > 0.5 ? 1 : 0) + ' 1 ' + x1.toFixed(2) + ' ' + y1.toFixed(2) + ' Z');
+        a0 = a1;
+      }
+      node.style.fill = 'var(--c' + colorIdx(row[0]) + ')';
+      node.style.stroke = 'var(--surface)';
+      node.style.strokeWidth = '2';
+      svg.appendChild(node);
+    });
+    return svg;
+  }
+
   function renderList() {
     var p = S.month.split('-').map(Number);
     $('monthLabel').textContent = p[0] + ' 年 ' + p[1] + ' 月';
@@ -625,14 +660,8 @@
     if (exp > 0) {
       var rows = Object.keys(byCat).map(function (k) { return [k, byCat[k]]; })
         .sort(function (a, b) { return b[1] - a[1]; });
-      var bar = el('div', 'bar');
-      bar.setAttribute('aria-hidden', 'true');
       var ul = el('ul', 'legend');
       rows.forEach(function (r) {
-        var seg = el('span');
-        seg.style.flex = String(r[1]);
-        seg.style.background = 'var(--c' + colorIdx(r[0]) + ')';
-        bar.appendChild(seg);
         var pct = r[1] / exp * 100;
         var li = el('li');
         var dot = el('span', 'dot');
@@ -641,7 +670,9 @@
           el('span', 'n', fmt(r[1])), el('span', 'p', pct < 1 ? '<1%' : Math.round(pct) + '%'));
         ul.appendChild(li);
       });
-      bk.append(el('h2', null, '支出分類'), bar, ul);
+      var card = el('div', 'chartcard');
+      card.append(pie(rows, exp), ul);
+      bk.append(el('h2', null, '支出分類'), card);
     }
 
     var list = $('list');
