@@ -138,7 +138,9 @@
   .day { margin-top: 18px; }
   .dayhead { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--muted); padding: 0 2px 6px; font-variant-numeric: tabular-nums; }
   .rows { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
-  .row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 4px 4px 4px 14px; min-height: 58px; }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 0 4px 0 0; min-height: 58px; }
+  .rowmain { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; min-height: 58px; padding: 4px 0 4px 14px; border: 0; border-radius: 0; background: transparent; color: inherit; text-align: left; }
+  .rowmain:active { background: var(--press); }
   .row + .row { border-top: 1px solid var(--line); }
   .row .cat { font-weight: 700; }
   .row .note { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -163,6 +165,19 @@
   .tab { min-height: 48px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 700; }
   .tab[aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
 
+  .sheet { position: fixed; inset: 0; z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
+  .sheet-bg { position: absolute; inset: 0; background: rgba(0, 0, 0, .45); }
+  .sheet-panel { position: relative; width: 100%; max-width: 480px; max-height: 92%; overflow-y: auto; overscroll-behavior: contain; background: var(--surface); border-radius: 18px 18px 0 0; display: grid; gap: 10px; padding-top: 16px; padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); outline: none; }
+  .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .sheet-head h2 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 0; color: var(--ink); }
+  .sheet-panel label { font-size: 13px; color: var(--muted); letter-spacing: .04em; }
+  .sheet-panel .field { width: 100%; }
+  .sheet-panel .cats { margin-top: 0; }
+  #eAmt { font: 700 24px/1.2 var(--font); min-height: 56px; font-variant-numeric: tabular-nums; }
+  .sheet-err { margin: 0; color: var(--bad); font-size: 14px; }
+  .sheet-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; margin-top: 4px; }
+  .sheet-actions .ghost { margin-top: 0; }
+  .sheet-actions .save { margin-top: 0; height: 52px; }
   .toast {
     position: fixed; left: 50%; z-index: 6; transform: translateX(-50%);
     bottom: calc(var(--tabh) + env(safe-area-inset-bottom, 0px) + 16px);
@@ -272,6 +287,7 @@
       <div>這個月還沒有紀錄。</div>
       <button type="button" class="ghost" id="goAdd">去記第一筆</button>
     </div>
+    <p class="hint" id="editHint" hidden>點一筆紀錄可以修改，點 × 刪除。</p>
     <div id="list"></div>
 
     <button type="button" class="ghost" id="export">匯出全部紀錄（CSV）</button>
@@ -312,6 +328,31 @@
     </button>
   </div>
 </nav>
+<div class="sheet" id="editor" hidden>
+  <div class="sheet-bg" data-close="1"></div>
+  <div class="sheet-panel" id="ePanel" role="dialog" aria-modal="true" aria-labelledby="eTitle" tabindex="-1">
+    <div class="sheet-head">
+      <h2 id="eTitle">修改紀錄</h2>
+      <div class="seg" role="group" aria-label="收支類型">
+        <button type="button" data-etype="expense" aria-pressed="true">支出</button>
+        <button type="button" data-etype="income" aria-pressed="false">收入</button>
+      </div>
+    </div>
+    <label for="eAmt">金額（NT$）</label>
+    <input class="field" id="eAmt" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done">
+    <label id="eCatLabel">分類</label>
+    <div class="cats" id="eCats" role="radiogroup" aria-labelledby="eCatLabel"></div>
+    <label for="eNote">備註</label>
+    <input class="field" id="eNote" type="text" maxlength="60" placeholder="備註（選填）" autocomplete="off" enterkeyhint="done">
+    <label for="eDate">日期</label>
+    <input class="field" id="eDate" type="date">
+    <p class="sheet-err" id="eErr" role="alert" hidden></p>
+    <div class="sheet-actions">
+      <button type="button" class="ghost" id="eCancel">取消</button>
+      <button type="button" class="save" id="eSave">儲存修改</button>
+    </div>
+  </div>
+</div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="config.js"></script>
@@ -442,7 +483,7 @@
   }
 
   /* ---------- sync with Google Sheets (Apps Script) ---------- */
-  var syncing = false, again = false, lastErr = '', syncT = null;
+  var syncing = false, again = false, lastErr = '', syncT = null, dirty = {};
 
   function friendly(code) {
     if (code === 'bad_token') return '同步密碼不正確';
@@ -466,6 +507,7 @@
     lastErr = '';
     renderStatus();
     var sentUp = D.up.slice(), sentDel = D.del.slice();
+    dirty = {};
     var byId = {};
     D.entries.forEach(function (e) { byId[e.id] = e; });
     var upserts = sentUp.map(function (id) { return byId[id]; }).filter(Boolean).map(pick);
@@ -482,7 +524,7 @@
       try { j = await res.json(); } catch (e) { throw new Error('bad_response'); }
       if (!j || !j.ok) throw new Error(j && j.error ? j.error : 'bad_response');
 
-      D.up = D.up.filter(function (id) { return sentUp.indexOf(id) === -1; });
+      D.up = D.up.filter(function (id) { return sentUp.indexOf(id) === -1 || dirty[id]; });
       D.del = D.del.filter(function (id) { return sentDel.indexOf(id) === -1; });
       var pUp = {}, pDel = {}, merged = {};
       D.up.forEach(function (id) { pUp[id] = true; });
@@ -605,7 +647,12 @@
     del.type = 'button';
     del.dataset.del = e.id;
     del.setAttribute('aria-label', asking ? '確定刪除這筆紀錄' : '刪除這筆紀錄');
-    li.append(dot, main, amt, del);
+    var btn = el('button', 'rowmain');
+    btn.type = 'button';
+    btn.dataset.edit = e.id;
+    btn.setAttribute('aria-label', '修改：' + catName(e.type, e.cat) + ' ' + fmt(e.amount) + (e.note ? '，' + e.note : ''));
+    btn.append(dot, main, amt);
+    li.append(btn, del);
     return li;
   }
   function pie(rows, total, label) {
@@ -638,6 +685,93 @@
       svg.appendChild(node);
     });
     return svg;
+  }
+
+  /* ---------- edit a record ---------- */
+  var ED = null; // { id, type, cat: { expense, income } }
+  function findEntry(id) {
+    for (var i = 0; i < D.entries.length; i++) if (D.entries[i].id === id) return D.entries[i];
+    return null;
+  }
+  function renderEdit() {
+    document.querySelectorAll('[data-etype]').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.etype === ED.type));
+    });
+    var list = ED.type === 'expense' ? EXP : INC;
+    var box = $('eCats');
+    box.replaceChildren.apply(box, list.map(function (c) {
+      var b = el('button', 'chip', c.name);
+      b.type = 'button';
+      b.dataset.ecat = c.id;
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(ED.cat[ED.type] === c.id));
+      return b;
+    }));
+  }
+  function openEdit(id) {
+    var e = findEntry(id);
+    if (!e) return;
+    ED = { id: id, type: e.type, cat: { expense: 'food', income: 'salary' } };
+    ED.cat[e.type] = e.cat;
+    $('eAmt').value = String(e.amount);
+    $('eNote').value = e.note || '';
+    $('eDate').value = e.date;
+    $('eErr').hidden = true;
+    renderEdit();
+    $('editor').hidden = false;
+    document.body.style.overflow = 'hidden';
+    try { $('ePanel').focus({ preventScroll: true }); } catch (err) {}
+  }
+  function closeEdit() {
+    ED = null;
+    $('editor').hidden = true;
+    document.body.style.overflow = '';
+  }
+  function editError(msg) {
+    $('eErr').textContent = msg;
+    $('eErr').hidden = false;
+  }
+  function saveEdit() {
+    if (!ED) return;
+    var e = findEntry(ED.id);
+    if (!e) { closeEdit(); render(); return; }
+    var raw = $('eAmt').value.replace(/[,\s]/g, '');
+    if (!/^\d{1,9}(\.\d{1,2})?$/.test(raw) || !(Number(raw) > 0)) {
+      editError('請輸入大於 0 的金額，最多兩位小數。');
+      return;
+    }
+    var date = $('eDate').value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      editError('請選擇日期。');
+      return;
+    }
+    var next = {
+      type: ED.type,
+      cat: ED.cat[ED.type],
+      amount: Number(raw),
+      note: $('eNote').value.trim().slice(0, 60),
+      date: date
+    };
+    var changed = e.type !== next.type || e.cat !== next.cat || e.amount !== next.amount ||
+      (e.note || '') !== next.note || e.date !== next.date;
+    if (!changed) { closeEdit(); return; }
+    e.type = next.type;
+    e.cat = next.cat;
+    e.amount = next.amount;
+    e.note = next.note;
+    e.date = next.date;
+    if (D.up.indexOf(e.id) === -1) D.up.push(e.id);
+    if (syncing) dirty[e.id] = true;
+    persist();
+    closeEdit();
+    render();
+    scheduleSync();
+    if (next.date.slice(0, 7) !== S.month) {
+      var dp = next.date.split('-').map(Number);
+      toast('已儲存，這筆移到 ' + dp[0] + ' 年 ' + dp[1] + ' 月');
+    } else {
+      toast('已儲存修改');
+    }
   }
 
   function renderList() {
@@ -723,6 +857,7 @@
     var list = $('list');
     list.replaceChildren();
     $('empty').hidden = items.length !== 0;
+    $('editHint').hidden = items.length === 0;
 
     var cur = null, rowsEl = null;
     items.forEach(function (e) {
@@ -899,6 +1034,8 @@
   });
 
   $('list').addEventListener('click', function (ev) {
+    var eb = ev.target.closest('[data-edit]');
+    if (eb) { S.confirmId = null; openEdit(eb.dataset.edit); return; }
     var b = ev.target.closest('[data-del]');
     if (!b) return;
     var id = b.dataset.del;
@@ -910,6 +1047,23 @@
       S.confirmId = id;
       renderList();
     }
+  });
+  $('editor').addEventListener('click', function (ev) {
+    if (ev.target.closest('[data-close]')) { closeEdit(); return; }
+    var t = ev.target.closest('[data-etype]');
+    if (t && ED) { ED.type = t.dataset.etype; $('eErr').hidden = true; renderEdit(); return; }
+    var c = ev.target.closest('[data-ecat]');
+    if (c && ED) { ED.cat[ED.type] = c.dataset.ecat; renderEdit(); }
+  });
+  $('eCancel').addEventListener('click', closeEdit);
+  $('eSave').addEventListener('click', saveEdit);
+  ['eAmt', 'eNote'].forEach(function (id) {
+    $(id).addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') { ev.preventDefault(); ev.target.blur(); }
+    });
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && ED) closeEdit();
   });
   document.addEventListener('click', function (ev) {
     if (S.confirmId && !ev.target.closest('[data-del]')) {
