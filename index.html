@@ -106,9 +106,13 @@
   .field::placeholder { color: var(--muted); opacity: .8; }
   input[type="date"].field { min-width: 9.5em; }
 
-  .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; user-select: none; -webkit-user-select: none; }
-  .key { height: 54px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font: 500 23px/1 var(--font); font-variant-numeric: tabular-nums; }
+  .keypad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; user-select: none; -webkit-user-select: none; }
+  .key { height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font: 500 23px/1 var(--font); font-variant-numeric: tabular-nums; }
   .key:active { background: var(--accent-soft); }
+  .key.op { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+  .key.eq { grid-column: 1 / -1; height: 44px; font-size: 20px; font-weight: 700; }
+  .key.eq:disabled { opacity: .4; }
+  .calc { min-height: 20px; margin-top: 2px; font-size: 14px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .save { width: 100%; height: 56px; margin-top: 12px; border: 0; border-radius: 14px; background: var(--accent); color: var(--on-accent); font-size: 18px; font-weight: 700; letter-spacing: .08em; }
   .save:disabled { opacity: .4; }
   .hint { font-size: 13px; color: var(--muted); margin: 12px 2px 0; }
@@ -231,6 +235,7 @@
           <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M9 6h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-6-6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12.5 10l4 4m0-4l-4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         </button>
       </div>
+      <div class="calc" id="amtCalc" aria-live="polite"></div>
     </div>
 
     <div class="cats" id="cats" role="radiogroup" aria-label="分類"></div>
@@ -241,18 +246,23 @@
     </div>
 
     <div class="keypad" id="keypad">
-      <button type="button" class="key" data-k="1">1</button>
-      <button type="button" class="key" data-k="2">2</button>
-      <button type="button" class="key" data-k="3">3</button>
-      <button type="button" class="key" data-k="4">4</button>
-      <button type="button" class="key" data-k="5">5</button>
-      <button type="button" class="key" data-k="6">6</button>
       <button type="button" class="key" data-k="7">7</button>
       <button type="button" class="key" data-k="8">8</button>
       <button type="button" class="key" data-k="9">9</button>
-      <button type="button" class="key" data-k="00">00</button>
+      <button type="button" class="key op" data-k="/" aria-label="除">÷</button>
+      <button type="button" class="key" data-k="4">4</button>
+      <button type="button" class="key" data-k="5">5</button>
+      <button type="button" class="key" data-k="6">6</button>
+      <button type="button" class="key op" data-k="*" aria-label="乘">×</button>
+      <button type="button" class="key" data-k="1">1</button>
+      <button type="button" class="key" data-k="2">2</button>
+      <button type="button" class="key" data-k="3">3</button>
+      <button type="button" class="key op" data-k="-" aria-label="減">−</button>
       <button type="button" class="key" data-k="0">0</button>
+      <button type="button" class="key" data-k="00">00</button>
       <button type="button" class="key" data-k=".">.</button>
+      <button type="button" class="key op" data-k="+" aria-label="加">+</button>
+      <button type="button" class="key op eq" id="eq" data-k="=" disabled>=</button>
     </div>
 
     <button type="button" class="save" id="save" disabled>記一筆</button>
@@ -390,9 +400,33 @@
   function fmt(n) {
     return (Math.round(Math.abs(n) * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
   }
-  function dispAmt(a) {
+  var OPS = '+-*/', OPSYM = { '+': '+', '-': '\u2212', '*': '\u00d7', '/': '\u00f7' };
+  function isOp(c) { return OPS.indexOf(c) !== -1; }
+  function dispNum(a) {
     var p = a.split('.');
     return Number(p[0]).toLocaleString('en-US') + (p.length > 1 ? '.' + p[1] : '');
+  }
+  function dispAmt(a) {
+    return a.split(/([+\-*\/])/).map(function (t) { return isOp(t) ? ' ' + OPSYM[t] + ' ' : (t === '' ? '' : dispNum(t)); }).join('');
+  }
+  // 算式 → 數字（先乘除後加減）；算不出來回傳 NaN
+  function evalAmt(s) {
+    var t = s.split(/([+\-*\/])/).filter(function (x) { return x !== ''; });
+    if (t.length && isOp(t[t.length - 1])) t.pop();
+    if (!t.length) return NaN;
+    var out = [parseFloat(t[0])], ops = [];
+    if (isNaN(out[0])) return NaN;
+    for (var i = 1; i < t.length; i += 2) {
+      var n = parseFloat(t[i + 1]), o = t[i];
+      if (isNaN(n)) return NaN;
+      if (o === '*') out[out.length - 1] *= n;
+      else if (o === '/') { if (n === 0) return NaN; out[out.length - 1] /= n; }
+      else { ops.push(o); out.push(n); }
+    }
+    var r = out[0];
+    for (var j = 0; j < ops.length; j++) r = ops[j] === '+' ? r + out[j + 1] : r - out[j + 1];
+    r = Math.round(r * 100) / 100;
+    return isFinite(r) && Math.abs(r) <= 1e9 ? r : NaN;
   }
   function colorIdx(cat) { return COLOR[cat] != null ? COLOR[cat] : 9; }
   var ICOLOR = { salary: 0, bonus: 1, invest: 2, allowance: 3, in_other: 4 };
@@ -569,8 +603,12 @@
     var a = $('amt');
     a.textContent = dispAmt(S.amt);
     var n = a.textContent.length;
-    a.dataset.size = n > 11 ? 's' : (n > 8 ? 'm' : 'l');
-    $('save').disabled = !(parseFloat(S.amt) > 0);
+    a.dataset.size = n > 15 ? 's' : (n > 10 ? 'm' : 'l');
+    var hasOp = /[+\-*\/]/.test(S.amt);
+    var r = evalAmt(S.amt);
+    $('amtCalc').textContent = hasOp ? (isNaN(r) ? '' : '= ' + (r < 0 ? '-' : '') + fmt(r)) : '';
+    $('eq').disabled = !(hasOp && r > 0);
+    $('save').disabled = !(r > 0);
   }
   function renderCats() {
     var list = S.type === 'expense' ? EXP : INC;
@@ -593,21 +631,34 @@
   }
   function press(k) {
     var a = S.amt;
+    var last = a.charAt(a.length - 1);
     if (k === 'back') {
       a = a.length > 1 ? a.slice(0, -1) : '0';
-    } else if (k === '.') {
-      if (a.indexOf('.') === -1) a += '.';
+    } else if (k === '=') {
+      var r = evalAmt(a);
+      if (!(r > 0)) return;
+      a = String(r);
+    } else if (isOp(k)) {
+      if (a === '0') return;
+      if (isOp(last)) a = a.slice(0, -1) + k;
+      else { if (last === '.') a = a.slice(0, -1); a += k; }
     } else {
-      if (a === '0') a = (k === '00') ? '0' : k; else a += k;
-      var p = a.split('.');
-      if (p.length > 1 && p[1].length > 2) return;
-      if (p[0].length > 9) return;
+      var seg = a.split(/[+\-*\/]/).pop();
+      if (k === '.') {
+        if (isOp(last)) a += '0.';
+        else if (seg.indexOf('.') === -1) a += '.';
+      } else {
+        if (seg === '0') a = a.slice(0, -1) + ((k === '00') ? '0' : k); else a += k;
+        var p = a.split(/[+\-*\/]/).pop().split('.');
+        if (p.length > 1 && p[1].length > 2) return;
+        if (p[0].length > 9) return;
+      }
     }
     S.amt = a;
     renderAmount();
   }
   function save() {
-    var amount = parseFloat(S.amt);
+    var amount = evalAmt(S.amt);
     if (!(amount > 0)) return;
     var type = S.type, catId = S.cat[type], ts = Date.now();
     addEntry({
@@ -1076,7 +1127,8 @@
     var t = ev.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
     if (/^[0-9]$/.test(ev.key)) press(ev.key);
-    else if (ev.key === '.') press('.');
+    else if (ev.key === '.' || isOp(ev.key)) press(ev.key);
+    else if (ev.key === '=') press('=');
     else if (ev.key === 'Backspace') press('back');
     else if (ev.key === 'Enter' && t === document.body) save();
   });
