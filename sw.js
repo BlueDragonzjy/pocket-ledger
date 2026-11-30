@@ -1,6 +1,6 @@
 // 口袋記帳：離線快取。App 檔案第一次載入後會存在手機上，之後沒網路也能開啟。
 // 改了 index.html 之後，把下面的版本號加 1，手機才會換成新版。
-var CACHE = 'pocket-ledger-v3';
+var CACHE = 'pocket-ledger-v4';
 var ASSETS = ['./', 'index.html', 'config.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', function (e) {

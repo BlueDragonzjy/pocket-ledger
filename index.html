@@ -35,6 +35,7 @@
     --bad: #BE3A34;
     --c0: #0E7C86; --c1: #3A6EA5; --c2: #7A5AA6; --c3: #C2557A; --c4: #D1722E;
     --c5: #B8982A; --c6: #5E9440; --c7: #8A6D5B; --c8: #D0524A; --c9: #8D99A3;
+    --i0: #1D7F49; --i1: #2E9E6B; --i2: #4DB68D; --i3: #7CC9A8; --i4: #A7DBC3;
     --font: "Space Grotesk", -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
     --r: 14px;
     --tabh: 62px;
@@ -45,6 +46,7 @@
       --accent: #3CC3CF; --accent-soft: #153B40; --on-accent: #062A30; --good: #5BCB8A; --bad: #F08A83;
       --c0: #3CC3CF; --c1: #6FA3DC; --c2: #A68BD6; --c3: #E27FA0; --c4: #EE9A55;
       --c5: #D9BC4C; --c6: #86BF68; --c7: #B89A86; --c8: #EC7B72; --c9: #8794A0;
+      --i0: #5BCB8A; --i1: #45B47C; --i2: #6FD3A0; --i3: #98E0BC; --i4: #BEEBD4;
       color-scheme: dark;
     }
   }
@@ -53,6 +55,7 @@
     --accent: #3CC3CF; --accent-soft: #153B40; --on-accent: #062A30; --good: #5BCB8A; --bad: #F08A83;
     --c0: #3CC3CF; --c1: #6FA3DC; --c2: #A68BD6; --c3: #E27FA0; --c4: #EE9A55;
     --c5: #D9BC4C; --c6: #86BF68; --c7: #B89A86; --c8: #EC7B72; --c9: #8794A0;
+    --i0: #5BCB8A; --i1: #45B47C; --i2: #6FD3A0; --i3: #98E0BC; --i4: #BEEBD4;
     color-scheme: dark;
   }
 
@@ -173,6 +176,13 @@
   .chartcard { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 18px 16px 16px; }
   .pie { display: block; width: 200px; max-width: 100%; height: auto; margin: 0 auto; }
   .chartcard .legend { margin-top: 18px; }
+  .charthead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+  .charthead h2 { margin: 0; }
+  .seg3 { display: inline-grid; grid-template-columns: repeat(3, auto); background: var(--press); border-radius: 11px; padding: 3px; }
+  .seg3 button { border: 0; background: transparent; padding: 0 12px; min-height: 36px; border-radius: 8px; color: var(--muted); font-size: 14px; font-weight: 700; }
+  .seg3 button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .14); }
+  .chartnone { text-align: center; color: var(--muted); padding: 20px 0 8px; }
+  .charthint { margin: 12px 2px 0; font-size: 13px; color: var(--muted); }
   .syncbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
   .syncbar .hint { margin: 0; flex: 1; min-width: 0; }
   .linkbtn { min-height: 44px; padding: 0 6px; border: 0; background: transparent; color: var(--accent); font-weight: 700; white-space: nowrap; }
@@ -344,6 +354,11 @@
     return Number(p[0]).toLocaleString('en-US') + (p.length > 1 ? '.' + p[1] : '');
   }
   function colorIdx(cat) { return COLOR[cat] != null ? COLOR[cat] : 9; }
+  var ICOLOR = { salary: 0, bonus: 1, invest: 2, allowance: 3, in_other: 4 };
+  function colorVar(type, cat) {
+    if (type === 'income') return 'var(--i' + (ICOLOR[cat] != null ? ICOLOR[cat] : 4) + ')';
+    return 'var(--c' + colorIdx(cat) + ')';
+  }
   function catName(type, id) {
     var list = type === 'income' ? INC : EXP;
     for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i].name;
@@ -361,8 +376,10 @@
 
   var S = {
     type: 'expense', amt: '0', cat: { expense: 'food', income: 'salary' }, note: '',
-    date: todayStr(), month: todayStr().slice(0, 7), tab: 'add', confirmId: null
+    date: todayStr(), month: todayStr().slice(0, 7), tab: 'add', confirmId: null, chart: 'expense'
   };
+  var LS_CHART = 'pocket-ledger-chart';
+  try { var cm = localStorage.getItem(LS_CHART); if (cm === 'expense' || cm === 'income' || cm === 'mixed') S.chart = cm; } catch (e) {}
   var toastT;
   function toast(msg) {
     var t = $('toast');
@@ -591,16 +608,16 @@
     li.append(dot, main, amt, del);
     return li;
   }
-  function pie(rows, total) {
+  function pie(rows, total, label) {
     var NS = 'http://www.w3.org/2000/svg';
     var svg = document.createElementNS(NS, 'svg');
     svg.setAttribute('viewBox', '0 0 200 200');
     svg.setAttribute('class', 'pie');
     svg.setAttribute('role', 'img');
-    svg.setAttribute('aria-label', '支出分類圓餅圖，詳細數字見下方清單');
+    svg.setAttribute('aria-label', label + '圓餅圖，詳細數字見下方清單');
     var cx = 100, cy = 100, r = 94, a0 = -Math.PI / 2;
     rows.forEach(function (row) {
-      var frac = row[1] / total, node;
+      var frac = row.amt / total, node;
       if (frac >= 0.9999) {
         node = document.createElementNS(NS, 'circle');
         node.setAttribute('cx', cx);
@@ -615,7 +632,7 @@
           ' A' + r + ' ' + r + ' 0 ' + (frac > 0.5 ? 1 : 0) + ' 1 ' + x1.toFixed(2) + ' ' + y1.toFixed(2) + ' Z');
         a0 = a1;
       }
-      node.style.fill = 'var(--c' + colorIdx(row[0]) + ')';
+      node.style.fill = colorVar(row.type, row.cat);
       node.style.stroke = 'var(--surface)';
       node.style.strokeWidth = '2';
       svg.appendChild(node);
@@ -635,10 +652,11 @@
         return a.date < b.date ? 1 : -1;
       });
 
-    var exp = 0, inc = 0, byCat = {}, dayExp = {}, dayInc = {};
+    var exp = 0, inc = 0, byCat = {}, byCatInc = {}, dayExp = {}, dayInc = {};
     items.forEach(function (e) {
       if (e.type === 'income') {
         inc += e.amount;
+        byCatInc[e.cat] = (byCatInc[e.cat] || 0) + e.amount;
         dayInc[e.date] = (dayInc[e.date] || 0) + e.amount;
       } else {
         exp += e.amount;
@@ -656,23 +674,50 @@
 
     var bk = $('breakdown');
     bk.replaceChildren();
-    bk.hidden = !(exp > 0);
-    if (exp > 0) {
-      var rows = Object.keys(byCat).map(function (k) { return [k, byCat[k]]; })
-        .sort(function (a, b) { return b[1] - a[1]; });
-      var ul = el('ul', 'legend');
-      rows.forEach(function (r) {
-        var pct = r[1] / exp * 100;
-        var li = el('li');
-        var dot = el('span', 'dot');
-        dot.style.background = 'var(--c' + colorIdx(r[0]) + ')';
-        li.append(dot, el('span', null, catName('expense', r[0])),
-          el('span', 'n', fmt(r[1])), el('span', 'p', pct < 1 ? '<1%' : Math.round(pct) + '%'));
-        ul.appendChild(li);
+    bk.hidden = !(exp > 0 || inc > 0);
+    if (!bk.hidden) {
+      var mode = S.chart;
+      var rows = [];
+      if (mode !== 'income') Object.keys(byCat).forEach(function (k) { rows.push({ type: 'expense', cat: k, amt: byCat[k] }); });
+      if (mode !== 'expense') Object.keys(byCatInc).forEach(function (k) { rows.push({ type: 'income', cat: k, amt: byCatInc[k] }); });
+      rows.sort(function (a, b) { return b.amt - a.amt; });
+      var total = rows.reduce(function (t, r) { return t + r.amt; }, 0);
+      var title = mode === 'expense' ? '支出分類' : (mode === 'income' ? '收入分類' : '收支組成');
+
+      var head = el('div', 'charthead');
+      var seg = el('div', 'seg3');
+      seg.setAttribute('role', 'group');
+      seg.setAttribute('aria-label', '圓餅圖內容');
+      [['expense', '支出'], ['income', '收入'], ['mixed', '混合']].forEach(function (o) {
+        var b = el('button', null, o[1]);
+        b.type = 'button';
+        b.dataset.chart = o[0];
+        b.setAttribute('aria-pressed', String(mode === o[0]));
+        seg.appendChild(b);
       });
+      head.append(el('h2', null, title), seg);
+      bk.appendChild(head);
+
       var card = el('div', 'chartcard');
-      card.append(pie(rows, exp), ul);
-      bk.append(el('h2', null, '支出分類'), card);
+      if (total > 0) {
+        var ul = el('ul', 'legend');
+        rows.forEach(function (r) {
+          var pct = r.amt / total * 100;
+          var li = el('li');
+          var dot = el('span', 'dot');
+          dot.style.background = colorVar(r.type, r.cat);
+          var name = catName(r.type, r.cat);
+          if (mode === 'mixed') name = (r.type === 'income' ? '收入・' : '支出・') + name;
+          li.append(dot, el('span', null, name),
+            el('span', 'n', fmt(r.amt)), el('span', 'p', pct < 1 ? '<1%' : Math.round(pct) + '%'));
+          ul.appendChild(li);
+        });
+        card.append(pie(rows, total, title), ul);
+        if (mode === 'mixed') card.appendChild(el('p', 'charthint', '比例以本月收入加支出的總和計算。'));
+      } else {
+        card.appendChild(el('div', 'chartnone', mode === 'income' ? '本月沒有收入紀錄。' : '本月沒有支出紀錄。'));
+      }
+      bk.appendChild(card);
     }
 
     var list = $('list');
@@ -818,6 +863,13 @@
   $('save').addEventListener('click', save);
   document.querySelectorAll('.tab').forEach(function (b) {
     b.addEventListener('click', function () { setTab(b.dataset.tab); });
+  });
+  $('breakdown').addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-chart]');
+    if (!b || b.dataset.chart === S.chart) return;
+    S.chart = b.dataset.chart;
+    try { localStorage.setItem(LS_CHART, S.chart); } catch (e) {}
+    renderList();
   });
   $('prevMonth').addEventListener('click', function () { shiftMonth(-1); });
   $('nextMonth').addEventListener('click', function () { shiftMonth(1); });
