@@ -803,6 +803,14 @@
   });
 
   $('note').addEventListener('input', function (ev) { S.note = ev.target.value; });
+  // 按鍵盤的「完成」（Enter）收起鍵盤；點輸入框以外的地方也會收起
+  $('note').addEventListener('keydown', function (ev) {
+    if (ev.key === 'Enter') { ev.preventDefault(); ev.target.blur(); }
+  });
+  document.addEventListener('pointerdown', function (ev) {
+    var a = document.activeElement;
+    if (a && a.tagName === 'INPUT' && a !== ev.target && !ev.target.closest('input, label')) a.blur();
+  });
   $('date').addEventListener('change', function (ev) {
     S.date = ev.target.value || todayStr();
     if (!ev.target.value) ev.target.value = S.date;
