@@ -201,6 +201,16 @@
   .seg3 button { border: 0; background: transparent; padding: 0 12px; min-height: 36px; border-radius: 8px; color: var(--muted); font-size: 14px; font-weight: 700; }
   .seg3 button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .14); }
   .chartnone { text-align: center; color: var(--muted); padding: 20px 0 8px; }
+  .bars { display: block; width: 100%; height: auto; }
+  .bars .grid { stroke: var(--line); stroke-width: 1; }
+  .bars text { fill: var(--muted); font-size: 10px; font-family: var(--font); }
+  .bars .bx { fill: var(--c0); }
+  .bars .bi { fill: var(--i1); }
+  .bars .hit { fill: transparent; cursor: pointer; }
+  .bars .hit.sel { fill: var(--accent-soft); }
+  .barlegend { display: flex; gap: 14px; font-size: 13px; color: var(--muted); }
+  .barlegend span { display: inline-flex; align-items: center; gap: 6px; }
+  .daily .readout { margin: 8px 2px 0; font-size: 14px; min-height: 20px; font-variant-numeric: tabular-nums; }
   .charthint { margin: 12px 2px 0; font-size: 13px; color: var(--muted); }
   .syncbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
   .syncbar .hint { margin: 0; flex: 1; min-width: 0; }
@@ -292,6 +302,7 @@
     </div>
 
     <div class="block" id="breakdown" hidden></div>
+    <div class="block daily" id="daily" hidden></div>
 
     <div id="empty" class="empty" hidden>
       <div>這個月還沒有紀錄。</div>
@@ -825,6 +836,101 @@
     }
   }
 
+  /* ---------- daily bar chart ---------- */
+  function niceMax(v) {
+    if (!(v > 0)) return 1;
+    var pw = Math.pow(10, Math.floor(Math.log10(v))), c = [1, 2, 2.5, 5, 10];
+    for (var i = 0; i < c.length; i++) if (c[i] * pw >= v) return c[i] * pw;
+    return 10 * pw;
+  }
+  function axisNum(v) {
+    function t(x) { return String(Math.round(x * 10) / 10); }
+    if (v >= 10000) return t(v / 10000) + '萬';
+    if (v >= 1000) return t(v / 1000) + 'k';
+    return t(v);
+  }
+  function dayLine(day, ex, inc) {
+    var t = S.month.split('-')[1] * 1 + ' 月 ' + day + ' 日：';
+    if (!ex && !inc) return t + '沒有紀錄';
+    var parts = [];
+    if (ex) parts.push('支出 NT$ ' + fmt(ex));
+    if (inc) parts.push('收入 NT$ ' + fmt(inc));
+    return t + parts.join('・');
+  }
+  function renderDaily(y, m, dayExp, dayInc) {
+    var box = $('daily');
+    box.replaceChildren();
+    var showE = S.chart !== 'income', showI = S.chart !== 'expense';
+    var hasAny = (showE && Object.keys(dayExp).length > 0) || (showI && Object.keys(dayInc).length > 0);
+    box.hidden = !hasAny;
+    if (!hasAny) return;
+
+    var days = new Date(y, m, 0).getDate();
+    var max = 0, d;
+    for (d = 1; d <= days; d++) {
+      var k = S.month + '-' + pad(d);
+      max = Math.max(max, showE ? (dayExp[k] || 0) : 0, showI ? (dayInc[k] || 0) : 0);
+    }
+    var top = niceMax(max);
+
+    var head = el('div', 'charthead');
+    var lg = el('div', 'barlegend');
+    var l1 = el('span'), l2 = el('span'), d1 = el('span', 'dot'), d2 = el('span', 'dot');
+    d1.style.background = 'var(--c0)';
+    d2.style.background = 'var(--i1)';
+    l1.append(d1, document.createTextNode('支出'));
+    l2.append(d2, document.createTextNode('收入'));
+    if (showE) lg.appendChild(l1);
+    if (showI) lg.appendChild(l2);
+    head.append(el('h2', null, S.chart === 'expense' ? '每日支出' : (S.chart === 'income' ? '每日收入' : '每日收支')), lg);
+    box.appendChild(head);
+
+    var NS = 'http://www.w3.org/2000/svg';
+    var W = 360, H = 170, L = 34, R = 4, T = 10, B = 20;
+    var pw = W - L - R, ph = H - T - B, gw = pw / days, bw = Math.min(gw * (showE && showI ? 0.4 : 0.6), 8);
+    function mk(tag, attrs, text) {
+      var n = document.createElementNS(NS, tag);
+      Object.keys(attrs).forEach(function (a) { n.setAttribute(a, attrs[a]); });
+      if (text != null) n.textContent = text;
+      return n;
+    }
+    var svg = mk('svg', { viewBox: '0 0 ' + W + ' ' + H, 'class': 'bars', role: 'img',
+      'aria-label': y + ' 年 ' + m + ' 月每日收支長條圖，點長條可看當天金額' });
+
+    [0, 0.5, 1].forEach(function (f) {
+      var yy = T + ph - f * ph;
+      svg.appendChild(mk('line', { x1: L, x2: W - R, y1: yy, y2: yy, 'class': 'grid' }));
+      svg.appendChild(mk('text', { x: L - 4, y: yy + 3.5, 'text-anchor': 'end' }, axisNum(top * f)));
+    });
+
+    var cardEl = el('div', 'chartcard');
+    var readout = el('p', 'readout', '點一天的長條，看當天金額。');
+    var hits = [];
+    for (d = 1; d <= days; d++) {
+      var key = S.month + '-' + pad(d);
+      var ex = showE ? (dayExp[key] || 0) : 0, inc = showI ? (dayInc[key] || 0) : 0;
+      var gx = L + (d - 1) * gw, cx = gx + gw / 2;
+      var hit = mk('rect', { x: gx, y: T, width: gw, height: ph, 'class': 'hit' });
+      hit.dataset.day = String(d);
+      hits.push(hit);
+      svg.appendChild(hit);
+      var he = ex / top * ph, hi = inc / top * ph;
+      var both = showE && showI;
+      if (ex > 0) svg.appendChild(mk('rect', { x: both ? cx - bw - 0.5 : cx - bw / 2, y: T + ph - he, width: bw, height: Math.max(he, 1), rx: 1.5, 'class': 'bx' }));
+      if (inc > 0) svg.appendChild(mk('rect', { x: both ? cx + 0.5 : cx - bw / 2, y: T + ph - hi, width: bw, height: Math.max(hi, 1), rx: 1.5, 'class': 'bi' }));
+      if (d === 1 || d % 5 === 0) svg.appendChild(mk('text', { x: cx, y: H - 6, 'text-anchor': 'middle' }, String(d)));
+    }
+    svg.addEventListener('click', function (ev) {
+      var h = ev.target.closest('[data-day]');
+      if (!h) return;
+      var dd = Number(h.dataset.day), kk = S.month + '-' + pad(dd);
+      hits.forEach(function (x) { x.classList.toggle('sel', x === h); });
+      readout.textContent = dayLine(dd, showE ? (dayExp[kk] || 0) : 0, showI ? (dayInc[kk] || 0) : 0);
+    });
+    cardEl.append(svg, readout);
+    box.appendChild(cardEl);
+  }
+
   function renderList() {
     var p = S.month.split('-').map(Number);
     $('monthLabel').textContent = p[0] + ' 年 ' + p[1] + ' 月';
@@ -904,6 +1010,8 @@
       }
       bk.appendChild(card);
     }
+
+    renderDaily(p[0], p[1], dayExp, dayInc);
 
     var list = $('list');
     list.replaceChildren();
