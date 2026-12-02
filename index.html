@@ -206,11 +206,16 @@
   .bars text { fill: var(--muted); font-size: 10px; font-family: var(--font); }
   .bars .bx { fill: var(--c0); }
   .bars .bi { fill: var(--i1); }
-  .bars .hit { fill: transparent; cursor: pointer; }
+  .bars { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  .bars .hit { fill: transparent; pointer-events: none; }
   .bars .hit.sel { fill: var(--accent-soft); }
   .barlegend { display: flex; gap: 14px; font-size: 13px; color: var(--muted); }
   .barlegend span { display: inline-flex; align-items: center; gap: 6px; }
-  .daily .readout { margin: 8px 2px 0; font-size: 14px; min-height: 20px; font-variant-numeric: tabular-nums; }
+  .dayrow { display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; align-items: center; gap: 4px; margin-top: 6px; }
+  .daystep { height: 48px; border: 1px solid var(--line); background: var(--surface); border-radius: 12px; font-size: 26px; line-height: 1; color: var(--fg); }
+  .daystep:active { background: var(--press); }
+  .daystep:disabled { opacity: .35; }
+  .daily .readout { text-align: center; font-size: 14px; line-height: 1.4; font-variant-numeric: tabular-nums; }
   .charthint { margin: 12px 2px 0; font-size: 13px; color: var(--muted); }
   .syncbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
   .syncbar .hint { margin: 0; flex: 1; min-width: 0; }
@@ -886,7 +891,7 @@
     box.appendChild(head);
 
     var NS = 'http://www.w3.org/2000/svg';
-    var W = 360, H = 170, L = 34, R = 4, T = 10, B = 20;
+    var W = 360, H = 190, L = 34, R = 4, T = 10, B = 20;
     var pw = W - L - R, ph = H - T - B, gw = pw / days, bw = Math.min(gw * (showE && showI ? 0.4 : 0.6), 8);
     function mk(tag, attrs, text) {
       var n = document.createElementNS(NS, tag);
@@ -904,14 +909,12 @@
     });
 
     var cardEl = el('div', 'chartcard');
-    var readout = el('p', 'readout', '點一天的長條，看當天金額。');
     var hits = [];
     for (d = 1; d <= days; d++) {
       var key = S.month + '-' + pad(d);
       var ex = showE ? (dayExp[key] || 0) : 0, inc = showI ? (dayInc[key] || 0) : 0;
       var gx = L + (d - 1) * gw, cx = gx + gw / 2;
       var hit = mk('rect', { x: gx, y: T, width: gw, height: ph, 'class': 'hit' });
-      hit.dataset.day = String(d);
       hits.push(hit);
       svg.appendChild(hit);
       var he = ex / top * ph, hi = inc / top * ph;
@@ -920,15 +923,50 @@
       if (inc > 0) svg.appendChild(mk('rect', { x: both ? cx + 0.5 : cx - bw / 2, y: T + ph - hi, width: bw, height: Math.max(hi, 1), rx: 1.5, 'class': 'bi' }));
       if (d === 1 || d % 5 === 0) svg.appendChild(mk('text', { x: cx, y: H - 6, 'text-anchor': 'middle' }, String(d)));
     }
-    svg.addEventListener('click', function (ev) {
-      var h = ev.target.closest('[data-day]');
-      if (!h) return;
-      var dd = Number(h.dataset.day), kk = S.month + '-' + pad(dd);
-      hits.forEach(function (x) { x.classList.toggle('sel', x === h); });
+
+    // 手指不用點準：點圖上任何位置、或左右滑動，都會選到最近的那一天；也可用左右按鈕逐日切換
+    var prev = el('button', 'daystep', '\u2039'), next = el('button', 'daystep', '\u203a');
+    prev.type = next.type = 'button';
+    prev.setAttribute('aria-label', '前一天');
+    next.setAttribute('aria-label', '後一天');
+    var readout = el('div', 'readout');
+    var cur = 0;
+    function select(dd) {
+      dd = Math.max(1, Math.min(days, dd));
+      cur = dd;
+      var kk = S.month + '-' + pad(dd);
+      hits.forEach(function (x, i) { x.classList.toggle('sel', i === dd - 1); });
       readout.textContent = dayLine(dd, showE ? (dayExp[kk] || 0) : 0, showI ? (dayInc[kk] || 0) : 0);
+      prev.disabled = dd <= 1;
+      next.disabled = dd >= days;
+    }
+    function fromPointer(ev) {
+      var r = svg.getBoundingClientRect();
+      var x = (ev.clientX - r.left) / r.width * W;
+      select(Math.floor((x - L) / gw) + 1);
+    }
+    var dragging = false;
+    svg.addEventListener('pointerdown', function (ev) { dragging = true; fromPointer(ev); });
+    svg.addEventListener('pointermove', function (ev) { if (dragging) fromPointer(ev); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (n) {
+      svg.addEventListener(n, function () { dragging = false; });
     });
-    cardEl.append(svg, readout);
+    prev.addEventListener('click', function () { select(cur - 1); });
+    next.addEventListener('click', function () { select(cur + 1); });
+
+    var row = el('div', 'dayrow');
+    row.append(prev, readout, next);
+    cardEl.append(svg, row);
     box.appendChild(cardEl);
+
+    // 預設選今天（看本月時）或最後一筆有紀錄的那天
+    var start = 0;
+    if (S.month === todayStr().slice(0, 7)) start = new Date().getDate();
+    else for (d = days; d >= 1; d--) {
+      var k2 = S.month + '-' + pad(d);
+      if ((showE && dayExp[k2]) || (showI && dayInc[k2])) { start = d; break; }
+    }
+    select(start || 1);
   }
 
   function renderList() {
