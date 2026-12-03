@@ -127,6 +127,9 @@
   .sum-big { font: 700 34px/1.15 var(--font); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .sum-sub { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
   .sum-sub .v { font: 700 17px/1.3 var(--font); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .summary.total { margin-top: 12px; }
+  .totnote { margin-top: 10px; }
+  .sum-big.neg { color: var(--bad); }
   .v.pos { color: var(--good); }
   .v.neg { color: var(--bad); }
 
@@ -304,6 +307,16 @@
         <div><div class="sum-label">收入</div><div class="v pos" id="sumInc">NT$ 0</div></div>
         <div><div class="sum-label">結餘</div><div class="v" id="sumBal">NT$ 0</div></div>
       </div>
+    </div>
+
+    <div class="summary total">
+      <div class="sum-label">存款（累計收入 − 累計支出）</div>
+      <div class="sum-big" id="totBal">NT$ 0</div>
+      <div class="sum-sub">
+        <div><div class="sum-label">總收入</div><div class="v pos" id="totInc">NT$ 0</div></div>
+        <div><div class="sum-label">總支出</div><div class="v" id="totExp">NT$ 0</div></div>
+      </div>
+      <div class="sum-label totnote" id="totNote"></div>
     </div>
 
     <div class="block" id="breakdown" hidden></div>
@@ -1000,6 +1013,16 @@
     var balEl = $('sumBal');
     balEl.textContent = (bal < 0 ? '-' : '') + 'NT$ ' + fmt(bal);
     balEl.className = 'v' + (bal < 0 ? ' neg' : '');
+
+    var tIn = 0, tEx = 0;
+    D.entries.forEach(function (e) { if (e.type === 'income') tIn += e.amount; else tEx += e.amount; });
+    var tBal = tIn - tEx;
+    $('totBal').textContent = (tBal < 0 ? '-' : '') + 'NT$ ' + fmt(tBal);
+    $('totBal').className = 'sum-big' + (tBal < 0 ? ' neg' : '');
+    $('totInc').textContent = 'NT$ ' + fmt(tIn);
+    $('totExp').textContent = 'NT$ ' + fmt(tEx);
+    var first = D.entries.reduce(function (m, e) { return !m || e.date < m ? e.date : m; }, '');
+    $('totNote').textContent = first ? '統計 ' + first.replace(/-/g, '/') + ' 起共 ' + D.entries.length + ' 筆紀錄，不受上方月份影響。' : '';
 
     var bk = $('breakdown');
     bk.replaceChildren();
