@@ -378,6 +378,7 @@
         <p class="hint">已在 config.js 填好的話，這裡不用再輸入。</p>
       </div>
     </details>
+    <p class="hint" id="ver" style="text-align:center"></p>
   </section>
 </div>
 
@@ -1322,7 +1323,8 @@
     if (!(v >= 0) || v > 1e9 || isNaN(v)) { toast('請輸入大於 0 的數字'); return; }
     budget = Math.round(v * 100) / 100;
     try { localStorage.setItem(LS_BUD, String(budget)); } catch (e) {}
-    $('budInput').value = budget > 0 ? String(budget) : '';
+    $('ver').textContent = '口袋記帳 版本 v12';
+  $('budInput').value = budget > 0 ? String(budget) : '';
     toast(budget > 0 ? '已設定每日預算 NT$ ' + fmt(budget) : '已關閉每日預算');
     $('budInput').blur();
     renderBudget();
@@ -1428,7 +1430,21 @@
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {
-      navigator.serviceWorker.register('sw.js').catch(function () {});
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) {
+        // 每次回到 App 就檢查有沒有新版
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'visible') reg.update().catch(function () {});
+        });
+      }).catch(function () {});
+    });
+    // 新版接手後自動重新載入一次（正在輸入金額或備註時先不打斷）
+    var hadSW = !!navigator.serviceWorker.controller, reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (!hadSW) { hadSW = true; return; }
+      if (reloaded) return;
+      if (S.amt !== '0' || S.note) { toast('有新版，關掉再開就會更新'); return; }
+      reloaded = true;
+      location.reload();
     });
   }
 })();
