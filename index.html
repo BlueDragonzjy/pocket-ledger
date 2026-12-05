@@ -219,6 +219,16 @@
   .daystep:active { background: var(--press); }
   .daystep:disabled { opacity: .35; }
   .daily .readout { text-align: center; font-size: 14px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+  .budgetbar { margin-top: 10px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); font-size: 14px; font-variant-numeric: tabular-nums; }
+  .budgetbar .line { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .budgetbar .left { font-weight: 700; }
+  .budgetbar .left.over { color: var(--bad); }
+  .budtrack { height: 6px; border-radius: 3px; background: var(--press); overflow: hidden; margin-top: 8px; }
+  .budtrack span { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+  .budtrack span.over { background: var(--bad); }
+  .bars .bud { stroke: var(--bad); stroke-width: 1; stroke-dasharray: 4 3; }
+  .bars .bo { fill: var(--bad); }
+  .budmonth { margin-top: 10px; }
   .charthint { margin: 12px 2px 0; font-size: 13px; color: var(--muted); }
   .syncbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
   .syncbar .hint { margin: 0; flex: 1; min-width: 0; }
@@ -255,6 +265,7 @@
       </div>
       <div class="calc" id="amtCalc" aria-live="polite"></div>
     </div>
+    <div class="budgetbar" id="budgetBar" hidden></div>
 
     <div class="cats" id="cats" role="radiogroup" aria-label="分類"></div>
 
@@ -309,6 +320,8 @@
       </div>
     </div>
 
+    <p class="hint budmonth" id="budMonth" hidden></p>
+
     <div class="summary total">
       <div class="sum-label">存款（累計收入 − 累計支出）</div>
       <div class="sum-big" id="totBal">NT$ 0</div>
@@ -340,6 +353,16 @@
       <p class="hint" id="status"></p>
       <button type="button" class="linkbtn" id="syncNow">立即同步</button>
     </div>
+
+    <details class="settings" id="budgetSet">
+      <summary>每日預算</summary>
+      <div class="sbody">
+        <label for="budInput">每天最多花多少（NT$，留空或 0 代表不設預算）</label>
+        <input class="field" id="budInput" type="text" inputmode="decimal" autocomplete="off" placeholder="例如 500">
+        <button type="button" class="ghost" id="budSave">儲存預算</button>
+        <p class="hint">預算只存在這支手機，不會上傳到試算表；多支手機要各自設定。</p>
+      </div>
+    </details>
 
     <details class="settings" id="settings">
       <summary>雲端同步設定</summary>
@@ -399,6 +422,9 @@
 (function () {
   'use strict';
 
+  var LS_BUD = 'pocket-ledger-budget';
+  var budget = 0;
+  try { var bv = parseFloat(localStorage.getItem(LS_BUD)); if (bv > 0 && bv <= 1e9) budget = bv; } catch (e) {}
   var LS = 'pocket-ledger-v2', LS_OLD = 'pocket-ledger-v1', LS_CFG = 'pocket-ledger-cfg';
   var EXP = [
     { id: 'food', name: '餐飲' }, { id: 'drink', name: '飲料' }, { id: 'transport', name: '交通' },
@@ -628,7 +654,30 @@
   }
 
   /* ---------- entry view ---------- */
+  function spentOn(date) {
+    var t = 0;
+    D.entries.forEach(function (e) { if (e.type === 'expense' && e.date === date) t += e.amount; });
+    return t;
+  }
+  function renderBudget() {
+    var box = $('budgetBar');
+    box.hidden = !(budget > 0);
+    if (!(budget > 0)) return;
+    var today = todayStr(), spent = spentOn(today);
+    var pend = (S.type === 'expense' && S.date === today) ? evalAmt(S.amt) : NaN;
+    var after = pend > 0 ? spent + pend : spent;
+    var left = budget - after;
+    box.replaceChildren();
+    var line = el('div', 'line');
+    line.append(el('span', null, '今日已花 ' + fmt(spent) + (pend > 0 ? ' + ' + fmt(pend) : '') + ' ／ 預算 ' + fmt(budget)),
+      el('span', 'left' + (left < 0 ? ' over' : ''), left < 0 ? '超支 ' + fmt(left) : '剩 ' + fmt(left)));
+    var tr = el('div', 'budtrack'), fill = el('span', left < 0 ? 'over' : '');
+    fill.style.width = Math.min(100, after / budget * 100) + '%';
+    tr.appendChild(fill);
+    box.append(line, tr);
+  }
   function renderAmount() {
+    renderBudget();
     var a = $('amt');
     a.textContent = dispAmt(S.amt);
     var n = a.textContent.length;
@@ -657,6 +706,7 @@
     });
     $('amtLabel').textContent = S.type === 'expense' ? '支出金額' : '收入金額';
     renderCats();
+    renderBudget();
   }
   function press(k) {
     var a = S.amt;
@@ -889,7 +939,7 @@
       var k = S.month + '-' + pad(d);
       max = Math.max(max, showE ? (dayExp[k] || 0) : 0, showI ? (dayInc[k] || 0) : 0);
     }
-    var top = niceMax(max);
+    var top = niceMax(showE && budget > 0 ? Math.max(max, budget) : max);
 
     var head = el('div', 'charthead');
     var lg = el('div', 'barlegend');
@@ -900,6 +950,7 @@
     l2.append(d2, document.createTextNode('收入'));
     if (showE) lg.appendChild(l1);
     if (showI) lg.appendChild(l2);
+    if (showE && budget > 0) { var l3 = el('span', null, '紅線＝預算'); lg.appendChild(l3); }
     head.append(el('h2', null, S.chart === 'expense' ? '每日支出' : (S.chart === 'income' ? '每日收入' : '每日收支')), lg);
     box.appendChild(head);
 
@@ -921,6 +972,10 @@
       svg.appendChild(mk('text', { x: L - 4, y: yy + 3.5, 'text-anchor': 'end' }, axisNum(top * f)));
     });
 
+    if (showE && budget > 0) {
+      var by = T + ph - budget / top * ph;
+      svg.appendChild(mk('line', { x1: L, x2: W - R, y1: by, y2: by, 'class': 'bud' }));
+    }
     var cardEl = el('div', 'chartcard');
     var hits = [];
     for (d = 1; d <= days; d++) {
@@ -932,7 +987,7 @@
       svg.appendChild(hit);
       var he = ex / top * ph, hi = inc / top * ph;
       var both = showE && showI;
-      if (ex > 0) svg.appendChild(mk('rect', { x: both ? cx - bw - 0.5 : cx - bw / 2, y: T + ph - he, width: bw, height: Math.max(he, 1), rx: 1.5, 'class': 'bx' }));
+      if (ex > 0) svg.appendChild(mk('rect', { x: both ? cx - bw - 0.5 : cx - bw / 2, y: T + ph - he, width: bw, height: Math.max(he, 1), rx: 1.5, 'class': (budget > 0 && ex > budget) ? 'bo' : 'bx' }));
       if (inc > 0) svg.appendChild(mk('rect', { x: both ? cx + 0.5 : cx - bw / 2, y: T + ph - hi, width: bw, height: Math.max(hi, 1), rx: 1.5, 'class': 'bi' }));
       if (d === 1 || d % 5 === 0) svg.appendChild(mk('text', { x: cx, y: H - 6, 'text-anchor': 'middle' }, String(d)));
     }
@@ -949,7 +1004,9 @@
       cur = dd;
       var kk = S.month + '-' + pad(dd);
       hits.forEach(function (x, i) { x.classList.toggle('sel', i === dd - 1); });
-      readout.textContent = dayLine(dd, showE ? (dayExp[kk] || 0) : 0, showI ? (dayInc[kk] || 0) : 0);
+      var exd = showE ? (dayExp[kk] || 0) : 0;
+      readout.textContent = dayLine(dd, exd, showI ? (dayInc[kk] || 0) : 0) +
+        (showE && budget > 0 && exd > 0 ? (exd > budget ? '（超支 ' + fmt(exd - budget) + '）' : '（預算剩 ' + fmt(budget - exd) + '）') : '');
       prev.disabled = dd <= 1;
       next.disabled = dd >= days;
     }
@@ -1013,6 +1070,21 @@
     var balEl = $('sumBal');
     balEl.textContent = (bal < 0 ? '-' : '') + 'NT$ ' + fmt(bal);
     balEl.className = 'v' + (bal < 0 ? ' neg' : '');
+
+    var bm = $('budMonth');
+    if (budget > 0) {
+      var nowStr = todayStr(), over = 0, counted = 0, dim = new Date(p[0], p[1], 0).getDate();
+      for (var di = 1; di <= dim; di++) {
+        var dk = S.month + '-' + pad(di);
+        if (dk > nowStr) break;
+        counted++;
+        if ((dayExp[dk] || 0) > budget) over++;
+      }
+      bm.hidden = counted === 0;
+      bm.textContent = '每日預算 NT$ ' + fmt(budget) + '・本月已過 ' + counted + ' 天，其中 ' + over + ' 天超支。';
+    } else {
+      bm.hidden = true;
+    }
 
     var tIn = 0, tEx = 0;
     D.entries.forEach(function (e) { if (e.type === 'income') tIn += e.amount; else tEx += e.amount; });
@@ -1102,6 +1174,7 @@
 
   function render() {
     renderStatus();
+    renderBudget();
     if (S.tab === 'list') renderList();
   }
   function setTab(t) {
@@ -1214,6 +1287,7 @@
   $('date').addEventListener('change', function (ev) {
     S.date = ev.target.value || todayStr();
     if (!ev.target.value) ev.target.value = S.date;
+    renderBudget();
   });
   $('save').addEventListener('click', save);
   document.querySelectorAll('.tab').forEach(function (b) {
@@ -1234,6 +1308,18 @@
   $('syncNow').addEventListener('click', function () {
     if (!cfg.url) { $('settings').open = true; toast('請先填入同步網址與密碼'); return; }
     sync();
+  });
+  $('budSave').addEventListener('click', function () {
+    var raw = $('budInput').value.trim().replace(/,/g, '');
+    var v = raw === '' ? 0 : parseFloat(raw);
+    if (!(v >= 0) || v > 1e9 || isNaN(v)) { toast('請輸入大於 0 的數字'); return; }
+    budget = Math.round(v * 100) / 100;
+    try { localStorage.setItem(LS_BUD, String(budget)); } catch (e) {}
+    $('budInput').value = budget > 0 ? String(budget) : '';
+    toast(budget > 0 ? '已設定每日預算 NT$ ' + fmt(budget) : '已關閉每日預算');
+    $('budInput').blur();
+    renderBudget();
+    if (S.tab === 'list') renderList();
   });
   $('cfgSave').addEventListener('click', function () {
     var u = $('cfgUrl').value.trim(), t = $('cfgToken').value.trim();
@@ -1312,6 +1398,7 @@
   }, 60000);
 
   loadAll();
+  $('budInput').value = budget > 0 ? String(budget) : '';
   $('cfgUrl').value = cfg.url;
   $('cfgToken').value = cfg.token;
   $('date').value = S.date;
