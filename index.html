@@ -323,7 +323,7 @@
     <p class="hint budmonth" id="budMonth" hidden></p>
 
     <div class="summary total">
-      <div class="sum-label">存款（累計收入 − 累計支出）</div>
+      <div class="sum-label" id="totLabel">存款（累計收入 − 累計支出）</div>
       <div class="sum-big" id="totBal">NT$ 0</div>
       <div class="sum-sub">
         <div><div class="sum-label">總收入</div><div class="v pos" id="totInc">NT$ 0</div></div>
@@ -355,12 +355,15 @@
     </div>
 
     <details class="settings" id="budgetSet">
-      <summary>每日預算</summary>
+      <summary>預算與起始存款</summary>
       <div class="sbody">
         <label for="budInput">每天最多花多少（NT$，留空或 0 代表不設預算）</label>
         <input class="field" id="budInput" type="text" inputmode="decimal" autocomplete="off" placeholder="例如 500">
         <button type="button" class="ghost" id="budSave">儲存預算</button>
-        <p class="hint">預算只存在這支手機，不會上傳到試算表；多支手機要各自設定。</p>
+        <label for="openInput">起始存款（開始記帳之前已有的存款，NT$）</label>
+        <input class="field" id="openInput" type="text" inputmode="decimal" autocomplete="off" placeholder="例如 50000，沒有就留空">
+        <button type="button" class="ghost" id="openSave">儲存起始存款</button>
+        <p class="hint">預算與起始存款只存在這支手機，不會上傳到試算表；多支手機要各自設定。</p>
       </div>
     </details>
 
@@ -423,7 +426,9 @@
   'use strict';
 
   var LS_BUD = 'pocket-ledger-budget';
-  var budget = 0;
+  var budget = 0, opening = 0;
+  var LS_OPEN = 'pocket-ledger-opening';
+  try { var ov = parseFloat(localStorage.getItem(LS_OPEN)); if (isFinite(ov) && Math.abs(ov) <= 1e10) opening = ov; } catch (e) {}
   try { var bv = parseFloat(localStorage.getItem(LS_BUD)); if (bv > 0 && bv <= 1e9) budget = bv; } catch (e) {}
   var LS = 'pocket-ledger-v2', LS_OLD = 'pocket-ledger-v1', LS_CFG = 'pocket-ledger-cfg';
   var EXP = [
@@ -1088,13 +1093,15 @@
 
     var tIn = 0, tEx = 0;
     D.entries.forEach(function (e) { if (e.type === 'income') tIn += e.amount; else tEx += e.amount; });
-    var tBal = tIn - tEx;
+    var tBal = opening + tIn - tEx;
     $('totBal').textContent = (tBal < 0 ? '-' : '') + 'NT$ ' + fmt(tBal);
     $('totBal').className = 'sum-big' + (tBal < 0 ? ' neg' : '');
     $('totInc').textContent = 'NT$ ' + fmt(tIn);
     $('totExp').textContent = 'NT$ ' + fmt(tEx);
     var first = D.entries.reduce(function (m, e) { return !m || e.date < m ? e.date : m; }, '');
-    $('totNote').textContent = first ? '統計 ' + first.replace(/-/g, '/') + ' 起共 ' + D.entries.length + ' 筆紀錄，不受上方月份影響。' : '';
+    $('totLabel').textContent = opening ? '存款（起始存款 + 累計收入 − 累計支出）' : '存款（累計收入 − 累計支出）';
+    $('totNote').textContent = (opening ? '起始存款 NT$ ' + (opening < 0 ? '-' : '') + fmt(opening) + '。' : '') +
+      (first ? '統計 ' + first.replace(/-/g, '/') + ' 起共 ' + D.entries.length + ' 筆紀錄，不受上方月份影響。' : '');
 
     var bk = $('breakdown');
     bk.replaceChildren();
@@ -1321,6 +1328,17 @@
     renderBudget();
     if (S.tab === 'list') renderList();
   });
+  $('openSave').addEventListener('click', function () {
+    var raw = $('openInput').value.trim().replace(/,/g, '');
+    var v = raw === '' ? 0 : parseFloat(raw);
+    if (isNaN(v) || !isFinite(v) || Math.abs(v) > 1e10) { toast('請輸入數字'); return; }
+    opening = Math.round(v * 100) / 100;
+    try { localStorage.setItem(LS_OPEN, String(opening)); } catch (e) {}
+    $('openInput').value = opening ? String(opening) : '';
+    $('openInput').blur();
+    toast(opening ? '已設定起始存款 NT$ ' + fmt(opening) : '已清除起始存款');
+    renderList();
+  });
   $('cfgSave').addEventListener('click', function () {
     var u = $('cfgUrl').value.trim(), t = $('cfgToken').value.trim();
     if (u && !(/^https:\/\/script\.google\.com\/.+\/exec$/.test(u))) {
@@ -1399,6 +1417,7 @@
 
   loadAll();
   $('budInput').value = budget > 0 ? String(budget) : '';
+  $('openInput').value = opening ? String(opening) : '';
   $('cfgUrl').value = cfg.url;
   $('cfgToken').value = cfg.token;
   $('date').value = S.date;
