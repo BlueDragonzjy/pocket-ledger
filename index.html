@@ -228,7 +228,14 @@
   .budtrack span.over { background: var(--bad); }
   .bars .bud { stroke: var(--bad); stroke-width: 1; stroke-dasharray: 4 3; }
   .bars .bo { fill: var(--bad); }
-  .budmonth { margin-top: 10px; }
+  .budcard { margin-top: 12px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); }
+  .budtoday { margin-top: 8px; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .budtoday .line { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .budtoday .left { font-weight: 700; }
+  .budtoday .left.over { color: var(--bad); }
+  .budcard .budmonth { margin: 8px 0 0; }
+  .budedit { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 12px; }
+  .budedit .ghost { margin: 0; width: auto; min-width: 72px; min-height: 46px; padding: 0 16px; }
   .charthint { margin: 12px 2px 0; font-size: 13px; color: var(--muted); }
   .syncbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
   .syncbar .hint { margin: 0; flex: 1; min-width: 0; }
@@ -320,7 +327,15 @@
       </div>
     </div>
 
-    <p class="hint budmonth" id="budMonth" hidden></p>
+    <div class="budcard" id="budCard">
+      <div class="budhead"><span class="sum-label">每日預算</span></div>
+      <div id="budToday" class="budtoday"></div>
+      <p class="hint budmonth" id="budMonth" hidden></p>
+      <div class="budedit">
+        <input class="field" id="budInput" type="text" inputmode="decimal" autocomplete="off" aria-label="每日預算（NT$）" placeholder="每天最多花多少，例如 500">
+        <button type="button" class="ghost" id="budSave">儲存</button>
+      </div>
+    </div>
 
     <div class="summary total">
       <div class="sum-label" id="totLabel">存款（累計收入 − 累計支出）</div>
@@ -355,15 +370,12 @@
     </div>
 
     <details class="settings" id="budgetSet">
-      <summary>預算與起始存款</summary>
+      <summary>起始存款</summary>
       <div class="sbody">
-        <label for="budInput">每天最多花多少（NT$，留空或 0 代表不設預算）</label>
-        <input class="field" id="budInput" type="text" inputmode="decimal" autocomplete="off" placeholder="例如 500">
-        <button type="button" class="ghost" id="budSave">儲存預算</button>
         <label for="openInput">起始存款（開始記帳之前已有的存款，NT$）</label>
         <input class="field" id="openInput" type="text" inputmode="decimal" autocomplete="off" placeholder="例如 50000，沒有就留空">
         <button type="button" class="ghost" id="openSave">儲存起始存款</button>
-        <p class="hint">預算與起始存款只存在這支手機，不會上傳到試算表；多支手機要各自設定。</p>
+        <p class="hint">起始存款只存在這支手機，不會上傳到試算表；多支手機要各自設定。</p>
       </div>
     </details>
 
@@ -665,12 +677,8 @@
     D.entries.forEach(function (e) { if (e.type === 'expense' && e.date === date) t += e.amount; });
     return t;
   }
-  function renderBudget() {
-    var box = $('budgetBar');
-    box.hidden = !(budget > 0);
-    if (!(budget > 0)) return;
+  function fillBudget(box, pend) {
     var today = todayStr(), spent = spentOn(today);
-    var pend = (S.type === 'expense' && S.date === today) ? evalAmt(S.amt) : NaN;
     var after = pend > 0 ? spent + pend : spent;
     var left = budget - after;
     box.replaceChildren();
@@ -681,6 +689,14 @@
     fill.style.width = Math.min(100, after / budget * 100) + '%';
     tr.appendChild(fill);
     box.append(line, tr);
+  }
+  function renderBudget() {
+    var box = $('budgetBar');
+    box.hidden = !(budget > 0);
+    if (budget > 0) fillBudget(box, (S.type === 'expense' && S.date === todayStr()) ? evalAmt(S.amt) : NaN);
+    var t = $('budToday');
+    if (budget > 0) fillBudget(t, NaN);
+    else t.textContent = '還沒設定。填入每天最多想花多少，記帳頁和每日長條圖就會顯示剩餘額度與超支。';
   }
   function renderAmount() {
     renderBudget();
@@ -1323,7 +1339,7 @@
     if (!(v >= 0) || v > 1e9 || isNaN(v)) { toast('請輸入大於 0 的數字'); return; }
     budget = Math.round(v * 100) / 100;
     try { localStorage.setItem(LS_BUD, String(budget)); } catch (e) {}
-    $('ver').textContent = '口袋記帳 版本 v12';
+    $('ver').textContent = '口袋記帳 版本 v13';
   $('budInput').value = budget > 0 ? String(budget) : '';
     toast(budget > 0 ? '已設定每日預算 NT$ ' + fmt(budget) : '已關閉每日預算');
     $('budInput').blur();
