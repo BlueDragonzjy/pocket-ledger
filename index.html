@@ -219,6 +219,30 @@
   .daystep:active { background: var(--press); }
   .daystep:disabled { opacity: .35; }
   .daily .readout { text-align: center; font-size: 14px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+  /* 記一筆頁：緊湊排版，讓金額、分類、鍵盤與「記一筆」按鈕同時顯示在一個畫面 */
+  #view-add .top { margin: 0 0 8px; }
+  #view-add h1 { font-size: 20px; }
+  #view-add .seg button { min-height: 34px; padding: 4px 16px; }
+  #view-add .amount { position: relative; padding: 8px 12px; }
+  #view-add .amt-label { font-size: 12px; line-height: 1.2; }
+  #view-add .amt-row { min-height: 48px; gap: 6px; }
+  #view-add .cur { font-size: 15px; }
+  #view-add .amt { font-size: 32px; }
+  #view-add .amt[data-size="m"] { font-size: 27px; }
+  #view-add .amt[data-size="s"] { font-size: 22px; }
+  #view-add .back { width: 40px; height: 40px; border-radius: 10px; }
+  #view-add .calc { position: absolute; top: 8px; right: 12px; min-height: 0; margin: 0; max-width: 60%; font-size: 13px; }
+  #view-add .budgetbar { margin-top: 8px; padding: 6px 12px; font-size: 13px; }
+  #view-add .budtrack { height: 4px; margin-top: 5px; }
+  #view-add .cats { gap: 5px; margin-top: 8px; }
+  #view-add .chip { min-height: 36px; font-size: 13px; border-radius: 9px; }
+  #view-add .meta { margin-top: 8px; gap: 6px; }
+  #view-add .field { min-height: 38px; font-size: 15px; }
+  #view-add .keypad { gap: 6px; margin-top: 8px; }
+  #view-add .key { height: 44px; font-size: 22px; border-radius: 10px; }
+  #view-add .key.eq { height: 36px; font-size: 18px; }
+  #view-add .save { height: 52px; margin-top: 8px; font-size: 17px; border-radius: 12px; }
+  #view-add .hint { margin-top: 8px; }
   .budgetbar { margin-top: 10px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); font-size: 14px; font-variant-numeric: tabular-nums; }
   .budgetbar .line { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
   .budgetbar .left { font-weight: 700; }
@@ -1339,7 +1363,7 @@
     if (!(v >= 0) || v > 1e9 || isNaN(v)) { toast('請輸入大於 0 的數字'); return; }
     budget = Math.round(v * 100) / 100;
     try { localStorage.setItem(LS_BUD, String(budget)); } catch (e) {}
-    $('ver').textContent = '口袋記帳 版本 v13';
+    $('ver').textContent = '口袋記帳 版本 v14';
   $('budInput').value = budget > 0 ? String(budget) : '';
     toast(budget > 0 ? '已設定每日預算 NT$ ' + fmt(budget) : '已關閉每日預算');
     $('budInput').blur();
