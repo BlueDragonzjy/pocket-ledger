@@ -237,7 +237,8 @@
   #view-add .cats { gap: 5px; margin-top: 8px; }
   #view-add .chip { min-height: 36px; font-size: 13px; border-radius: 9px; }
   #view-add .meta { margin-top: 8px; gap: 6px; }
-  #view-add .field { min-height: 38px; font-size: 15px; }
+  /* 輸入框字體必須 ≥ 16px，否則 iPhone 點進去會自動放大，而且輸入完不會縮回來 */
+  #view-add .field { min-height: 38px; font-size: 16px; }
   #view-add .keypad { gap: 6px; margin-top: 8px; }
   #view-add .key { height: 44px; font-size: 22px; border-radius: 10px; }
   #view-add .key.eq { height: 36px; font-size: 18px; }
@@ -1363,7 +1364,7 @@
     if (!(v >= 0) || v > 1e9 || isNaN(v)) { toast('請輸入大於 0 的數字'); return; }
     budget = Math.round(v * 100) / 100;
     try { localStorage.setItem(LS_BUD, String(budget)); } catch (e) {}
-    $('ver').textContent = '口袋記帳 版本 v14';
+    $('ver').textContent = '口袋記帳 版本 v15';
   $('budInput').value = budget > 0 ? String(budget) : '';
     toast(budget > 0 ? '已設定每日預算 NT$ ' + fmt(budget) : '已關閉每日預算');
     $('budInput').blur();
